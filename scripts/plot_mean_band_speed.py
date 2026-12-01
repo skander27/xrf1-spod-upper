@@ -1,4 +1,4 @@
-"""Plot mean signed along-shock speed over the outer half of the measured span."""
+"""Plot mean signed along-shock speed over a configurable span window."""
 import argparse
 import numpy as np
 from scipy.ndimage import gaussian_filter1d
@@ -14,10 +14,34 @@ def main():
     parser.add_argument('--normalize',action='store_true')
     parser.add_argument('--smooth-trends',action='store_true')
     parser.add_argument('--linear-fits',action='store_true')
-    parser.add_argument('--window-means',action='store_true')
+    parser.add_argument('--window-means',nargs='?',const=.05,type=float,default=None,
+                        metavar='WIDTH',help='Average in St windows of the given width')
+    parser.add_argument('--wavelength',action='store_true',
+                        help='Plot the phase wavelength from the window means (a second panel with --normalize)')
     parser.add_argument('--fits-only',action='store_true')
     parser.add_argument('--angle-summary',action='store_true')
+    parser.add_argument('--segments',type=int,default=48,
+                        help='Number of spanwise segments in the saved band speeds')
+    parser.add_argument('--minimum-slope',type=float,default=4.,
+                        help='Minimum shock-normal phase slope in rad/m')
+    parser.add_argument('--span-range',type=float,nargs=2,default=[.5,1.],
+                        metavar=('LOW','HIGH'),help='Span window for the average')
+    parser.add_argument('--st-range',type=float,nargs=2,default=[.25,.7],
+                        metavar=('LOW','HIGH'),help='Strouhal range considered')
     args = parser.parse_args()
+    if args.segments < 1:
+        parser.error('--segments must be at least 1')
+    if args.minimum_slope <= 0:
+        parser.error('--minimum-slope must be positive')
+    if not args.span_range[0] < args.span_range[1]:
+        parser.error('--span-range must satisfy LOW < HIGH')
+    if args.window_means is not None and args.window_means <= 0:
+        parser.error('--window-means width must be positive')
+    if not args.st_range[0] < args.st_range[1]:
+        parser.error('--st-range must satisfy LOW < HIGH')
+    if args.wavelength and args.window_means is None:
+        args.window_means = .05
+    st_mid = sum(args.st_range)/2
     if args.angle_summary and not (args.normalize and args.linear_fits and not any((args.window_means,args.smooth_trends,args.fits_only))):
         parser.error('--angle-summary requires --normalize --linear-fits without other plot variants')
     tag = '_uinf' if args.normalize else ''
@@ -28,45 +52,61 @@ def main():
     elif args.linear_fits:
         tag += '_linear_fits'
     if args.window_means:
-        tag += '_windows005'
+        tag += '_windows005' if args.window_means == .05 else f'_windows{100*args.window_means:g}'
     if args.angle_summary:
         tag += '_angle_summary_bands'
     load_dotenv(ROOT/'.env')
     base = configured_path('OUTPUT_DIR')/'psp'
     working = base/'working/displacement_directional'
-    suffix = '_no_sign_filter_no_amplitude_filter_slope_only_segments48_stmax0.7_minslope4'
+    segments_tag = '' if args.segments == 12 else f'_segments{args.segments}'
+    threshold_tag = f'_minslope{args.minimum_slope:g}' if args.minimum_slope != 1 else ''
+    suffix = f'_no_sign_filter_no_amplitude_filter_slope_only{segments_tag}_stmax0.7{threshold_tag}'
+    span_tag = '_span50' if args.span_range == [.5,1.] else f'_span{100*args.span_range[0]:g}-{100*args.span_range[1]:g}'
+    st_tag = '_st025_070' if args.st_range == [.25,.7] else f'_st{args.st_range[0]*100:g}_{args.st_range[1]*100:g}'
+    segments_name_tag = '' if args.segments == 48 else f'_segments{args.segments}'
+    name_tag = f'{span_tag}{st_tag}{segments_name_tag}_minslope{args.minimum_slope:g}'
     import matplotlib
     matplotlib.use('Agg')
     import matplotlib.pyplot as plt
 
     with plt.rc_context(STYLE):
         summaries = []
+        both = args.wavelength and args.normalize
         if args.angle_summary:
             fig, (ax, summary) = plt.subplots(1,2,figsize=(240/25.4,105/25.4),
                                               width_ratios=[1.55,1],layout='constrained')
+        elif both:
+            fig, (ax, ax2) = plt.subplots(2,1,sharex=True,figsize=(180/25.4,180/25.4),layout='constrained')
+            fig.get_layout_engine().set(h_pad=0,hspace=0)
         else:
             fig, ax = plt.subplots(figsize=(180/25.4,95/25.4),layout='constrained')
         for index, polar in enumerate(['0257','0258','0259','0260','0261','azdes']):
             with np.load(working/f'polar_{polar}_surface_band_speed{suffix}.npz') as data:
                 edges = data['span_edges']
-                freq = data['St'] > .25
-                span = edges[:-1] >= .5-1e-12
+                freq = (data['St'] > args.st_range[0]) & (data['St'] <= args.st_range[1])
+                lo = int(np.searchsorted(edges,args.span_range[0]-1e-12))
+                hi = min(int(np.searchsorted(edges,args.span_range[1]-1e-12)),len(edges)-1)
+                span = np.zeros(len(edges)-1,dtype=bool)
+                span[lo:hi] = True
                 st = data['St'][freq]
                 speed = data['speed'][np.ix_(span,freq)]
-            assert span.sum()==40
+            if span.sum() < 1:
+                parser.error('--span-range selects no segments')
+            span_length = edges[hi]-edges[lo]
             width = np.diff(edges)[span,None]
             valid = np.isfinite(speed)
             resolved_width = (width*valid).sum(axis=0)
             mean = np.divide((width*np.where(valid,speed,0)).sum(axis=0),resolved_width,
                              out=np.full(len(st),np.nan),where=resolved_width>0)
-            label = r'AZDES $4.0^\circ$' if polar=='azdes' else rf'PSP ${POLARS[polar]:.1f}^\circ$'
-            _, inflow = reference("numerical") if polar=="azdes" else reference("psp",polar)
+            label = r'AZDES $\alpha=4.0^\circ$' if polar=='azdes' else rf'PSP $\alpha={POLARS[polar]:.1f}^\circ$'
+            chord,inflow = reference("numerical") if polar=="azdes" else reference("psp",polar)
             plotted = mean/inflow if args.normalize else mean
             color = 'C1' if polar=='azdes' else f'C{index}'
             linestyle = '--' if polar=='azdes' else '-'
             diagnostics = {}
             if args.window_means:
-                edges = np.arange(25,71,5)/100
+                window_count = round((args.st_range[1]-args.st_range[0])/args.window_means)
+                edges = np.linspace(args.st_range[0],args.st_range[1],window_count+1)
                 means = np.full(len(edges)-1,np.nan)
                 counts = np.zeros(len(means),dtype=int)
                 for j,(left,right) in enumerate(zip(edges[:-1],edges[1:])):
@@ -76,8 +116,13 @@ def main():
                         means[j] = plotted[keep].mean()
                 assert counts.sum()==np.isfinite(plotted).sum()
                 centers = (edges[:-1]+edges[1:])/2
-                ax.plot(st,plotted,color=color,ls=linestyle,lw=.65,alpha=.25)
-                ax.plot(centers,means,label=label,color=color,ls=linestyle,lw=1.5,marker='o',ms=2.5)
+                wavelength = means/centers if args.normalize else means/(centers*inflow/chord)
+                if both:
+                    ax.plot(st,plotted,color=color,ls=linestyle,lw=.65,alpha=.25)
+                    ax.plot(centers,means,label=label,color=color,ls=linestyle,lw=1.5,marker='o',ms=2.5)
+                    ax2.plot(centers,wavelength,color=color,ls=linestyle,lw=1.5,marker='o',ms=2.5)
+                else:
+                    ax.plot(centers,wavelength,label=label,color=color,ls=linestyle,lw=1.5,marker='o',ms=2.5)
                 diagnostics = dict(window_edges_St=edges,window_centers_St=centers,
                                    window_means=means,window_counts=counts)
             elif args.smooth_trends:
@@ -102,7 +147,7 @@ def main():
                     ax.plot(st,plotted,color=color,ls='-',lw=.75,alpha=.35)
                 ax.plot(st,trend,label=label,color=color,ls='--' if args.linear_fits else linestyle,lw=1.6,
                         marker='s' if args.linear_fits and polar=='azdes' else None,markevery=8,ms=2.8)
-                midpoint_speed = slope*.475+intercept
+                midpoint_speed = slope*st_mid+intercept
                 diagnostics = dict(linear_trend=trend,trend_slope_per_St=slope,
                                    fitted_speed_at_St0475=midpoint_speed)
                 if args.angle_summary:
@@ -111,7 +156,7 @@ def main():
                     for segment in speed:
                         available = np.isfinite(segment)
                         if available.mean() >= .75:
-                            gradient, offset = np.polyfit(st[available]-.475,segment[available]/inflow,1)
+                            gradient, offset = np.polyfit(st[available]-st_mid,segment[available]/inflow,1)
                             segment_fits.append((offset,gradient))
                     bounds = np.quantile(segment_fits,[.1,.9],axis=0)
                     summaries.append((angle,midpoint_speed,slope,*bounds.ravel()))
@@ -121,13 +166,27 @@ def main():
                     print(polar,f'fit at St=0.475: {midpoint_speed:.3f}, slope: {slope:+.3f}')
             else:
                 ax.plot(st,plotted,label=label,color=color,ls=linestyle,lw=1.4)
-            np.savez_compressed(working/f'polar_{polar}_mean_band_speed_span50_st025_070_minslope4{tag}.npz',
-                                St=st,mean_signed_speed_m_per_s=mean,mean_speed_over_uinf=mean/inflow,resolved_span_fraction=resolved_width/.5,**diagnostics)
-            print(polar,len(st),np.nanmin(mean),np.nanmax(mean),np.min(resolved_width/.5))
-        ax.set(xlim=(.25,.7),xlabel=r'$St$',ylabel=r'$\langle c_s\rangle/U_\infty$' if args.normalize else 'Mean along-shock phase speed [m/s]')
-        ax.axhline(0,color='.5',ls=':',lw=.7)
+            np.savez_compressed(working/f'polar_{polar}_mean_band_speed{name_tag}{tag}.npz',
+                                St=st,mean_signed_speed_m_per_s=mean,mean_speed_over_uinf=mean/inflow,resolved_span_fraction=resolved_width/span_length,**diagnostics)
+            print(polar,len(st),np.nanmin(mean),np.nanmax(mean),np.min(resolved_width/span_length))
+        ax.set(xlim=tuple(args.st_range))
+        if args.wavelength and not args.normalize:
+            ax.set_ylabel(r'$\lambda$ [m]')
+        elif args.normalize:
+            ax.set_ylabel(r'$\langle c_s\rangle/U_\infty$ [-]')
+        else:
+            ax.set_ylabel('Mean along-shock phase speed [m/s]')
+        if not (args.wavelength and not args.normalize):
+            ax.set_ylim(0,None)
+            ax.axhline(0,color='.5',ls=':',lw=.7)
         ax.grid(ls=':',alpha=.4)
-        ax.legend(ncol=2,fontsize=8)
+        ax.legend(ncol=2)
+        if both:
+            ax2.set_xlabel(r'$St$ [-]')
+            ax2.set_ylabel(r'$\lambda/c_{MAC}$ [-]')
+            ax2.set_ylim(0,None)
+            ax2.grid(ls=':',alpha=.4)
+            ax2.axhline(0,color='.5',ls=':',lw=.7)
         if args.angle_summary:
             angle,speed,slope,speed_lo,slope_lo,speed_hi,slope_hi = np.array(summaries).T
             right = summary.twinx()
@@ -143,31 +202,32 @@ def main():
                 right.plot(angle[-1],slope[-1],'^',color=slope_color,mfc='white',mew=1.3,label='AZDES slope')[0],
             ]
             summary.set(xlabel=r'Angle of attack $\alpha$ [deg]',xticks=angle[:-1],
-                        ylabel=r'Fitted $\langle c_s\rangle/U_\infty$ at $St=0.475$',
+                        ylabel=rf'Fitted $\langle c_s\rangle/U_\infty$ at $St={st_mid:g}$',
                         title='Speed and slope with spanwise spread')
             right.set_ylabel(r'Fit slope $\mathrm{d}(\langle c_s\rangle/U_\infty)/\mathrm{d}St$',color=slope_color)
             right.tick_params(axis='y',labelcolor=slope_color)
             summary.yaxis.label.set_color(speed_color)
             summary.tick_params(axis='y',labelcolor=speed_color)
             summary.grid(ls=':',alpha=.4)
-            summary.legend(handles=handles,ncol=2,fontsize=7,loc='upper center')
+            summary.legend(handles=handles,ncol=2,loc='upper center')
             summary.margins(y=.28)
             right.margins(y=.28)
             ax.set_title('Native bins and linear fits')
         if args.smooth_trends:
-            fig.supxlabel(r'Faint: native bins. Thick: Gaussian smoothing. Dotted: linear fit.',fontsize=8)
+            fig.supxlabel(r'Faint: native bins. Thick: Gaussian smoothing. Dotted: linear fit.')
         if args.linear_fits:
             caption = 'Faint lines show native bins. Dashed lines show linear fits.'
             if args.angle_summary:
                 caption += ' Bands and vertical bars show segment percentiles (10th–90th).'
-            fig.supxlabel(caption,fontsize=8)
+            fig.supxlabel(caption)
         if args.window_means:
-            fig.supxlabel(r'Faint lines show native bins. Markers show means in $\Delta St=0.05$ windows.',fontsize=8)
+            if both:
+                fig.supxlabel(rf'Faint lines show native bins. Markers show means in $\Delta St={args.window_means:g}$ windows.')
         if args.fits_only:
             fig.suptitle(r'Linear fits of mean along-shock phase speed')
         else:
-            fig.suptitle(r'Along-shock phase speed averaged over $0.50\leq\eta\leq1.00$')
-        export(fig,base/'exploratory/figures/displacement_directional'/f'psp_azdes_mean_band_speed_span50_st025_070_minslope4{tag}')
+            fig.suptitle(rf'Along-shock phase speed averaged over ${args.span_range[0]:.2f}\leq\eta\leq{args.span_range[1]:.2f}$')
+        export(fig,base/'exploratory/figures/displacement_directional'/f'psp_azdes_mean_band_speed{name_tag}{tag}')
         plt.close(fig)
 
 
