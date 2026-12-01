@@ -15,78 +15,97 @@ def main():
                         help='Apply a multiple of the 30-degree swept freestream component after averaging')
     parser.add_argument('--swept-speed-factor',type=float,default=1.5)
     parser.add_argument('--span-min',type=float,default=.4)
+    parser.add_argument('--segments',type=int,default=48,
+                        help='Number of spanwise segments in the saved band speeds')
     parser.add_argument('--spanwise-component',action='store_true')
     args = parser.parse_args()
+    if args.segments < 1:
+        parser.error('--segments must be at least 1')
     threshold_tag = f'_minslope{args.minimum_slope:g}' if args.minimum_slope != 1 else ''
     load_dotenv(ROOT/'.env')
     base = configured_path('OUTPUT_DIR')/'psp'
     working = base/'working/displacement_directional'
-    suffix = '_no_sign_filter_no_amplitude_filter_slope_only_segments48_stmax0.7'
+    destination = base/'exploratory/figures/displacement_directional'
+    destination.mkdir(parents=True, exist_ok=True)
+    segments_tag = '' if args.segments == 12 else f'_segments{args.segments}'
+    suffix = f'_no_sign_filter_no_amplitude_filter_slope_only{segments_tag}_stmax0.7'
     cases = []
-    output_tag = threshold_tag + (f"_sweep{100*args.swept_speed_factor:g}" if args.swept_speed_ceiling else "")
-    if args.span_min != .4:
-        output_tag += f'_span{100*args.span_min:g}'
     component_tag = '_direct_spanwise' if args.spanwise_component else ''
-    output_tag += component_tag
     quantity = 'Spanwise phase velocity' if args.spanwise_component else 'Along-shock phase speed'
-    labels = {polar:rf'$\alpha={POLARS[polar]:.1f}^\circ$' for polar in ['0257','0258','0259','0260','0261']}
+    labels = {polar:rf'PSP $\alpha={POLARS[polar]:.1f}^\circ$' for polar in ['0257','0258','0259','0260','0261']}
     labels['azdes'] = r'AZDES $\alpha=4.0^\circ$'
     for polar in ['0257','0258','azdes','0259','0260','0261']:
         with np.load(working/f'polar_{polar}_surface_band_speed{suffix}{threshold_tag}{component_tag}.npz') as data:
             st, edges, speed = (data[key] for key in ['St','span_edges','speed'])
-        assert speed.shape == (48,len(st)) and st[0]<.103 and st[-1]>.697
-        matches = np.flatnonzero(np.isclose(edges,args.span_min,atol=1e-10,rtol=0))
-        if len(matches)!=1 or matches[0]>=len(edges)-1:
-            parser.error('--span-min must match a segment edge below 1.0')
-        start = matches[0]
+        spacing = np.diff(st).min()
+        assert speed.shape == (args.segments,len(st)) and st[0] < .1+spacing and st[-1] > .7-spacing
+        start = int(np.searchsorted(edges,args.span_min))
+        if start >= len(edges)-1:
+            parser.error('--span-min must be below 1.0')
+        span_min = edges[start]
         edges, speed = edges[start:], speed[start:]
         chord,inflow = reference('numerical') if polar=='azdes' else reference('psp',polar)
         ceiling = args.swept_speed_factor*inflow*np.sin(np.deg2rad(30))
         above = np.isfinite(speed)&(abs(speed)>ceiling) if args.swept_speed_ceiling else np.zeros_like(speed,dtype=bool)
-        cases.append((polar,st,edges,speed,above))
+        cases.append((polar,st,edges,speed,above,inflow))
+    output_tag = threshold_tag + (f"_sweep{100*args.swept_speed_factor:g}" if args.swept_speed_ceiling else "")
+    if span_min != .4:
+        output_tag += f'_span{100*span_min:g}'
+    if args.segments != 48:
+        output_tag += f'_segments{args.segments}'
+    output_tag += component_tag
     import matplotlib
     matplotlib.use('Agg')
     import matplotlib.pyplot as plt
-    from matplotlib.colors import ListedColormap, SymLogNorm
+    from matplotlib.colors import ListedColormap, Normalize, SymLogNorm
     from matplotlib.patches import Patch
     for maximum,tag in [(.35,'035'),(.70,'070')]:
-        with plt.rc_context(STYLE):
-            fig,axes = plt.subplots(2,3,sharex=True,sharey=True,layout='constrained',
-                                    figsize=(240/25.4,145/25.4))
-            for ax,(polar,st,edges,speed,above) in zip(axes.flat,cases):
-                keep = st<=maximum
-                freq = st[keep]
-                freq_edges = np.r_[freq[0]-np.diff(freq)[0]/2,
-                                    (freq[1:]+freq[:-1])/2,freq[-1]+np.diff(freq)[-1]/2]
-                mesh = ax.pcolormesh(freq_edges,edges,np.where(above[:,keep],np.nan,speed[:,keep]),
-                                     cmap=plt.get_cmap('RdBu_r').with_extremes(bad='.85'),
-                                     norm=SymLogNorm(20,vmin=-300,vmax=300),rasterized=True)
+        for unit_tag in ['','_normalized']:
+            normalized = bool(unit_tag)
+            vmax,linthresh = (.75,20/300.) if normalized else (300.,20.)
+            with plt.rc_context(STYLE):
+                fig,axes = plt.subplots(2,3,sharex=True,sharey=True,layout='constrained',
+                                        figsize=(240/25.4,145/25.4))
+                for ax,(polar,st,edges,speed,above,inflow) in zip(axes.flat,cases):
+                    keep = st<=maximum
+                    freq = st[keep]
+                    freq_edges = np.r_[freq[0]-np.diff(freq)[0]/2,
+                                        (freq[1:]+freq[:-1])/2,freq[-1]+np.diff(freq)[-1]/2]
+                    mesh = ax.pcolormesh(freq_edges,edges,
+                                         np.where(above[:,keep],np.nan,speed[:,keep])*(1/inflow if normalized else 1),
+                                         cmap=plt.get_cmap('RdBu_r').with_extremes(bad='.85'),
+                                         norm=Normalize(vmin=-vmax,vmax=vmax) if normalized
+                                             else SymLogNorm(linthresh,vmin=-vmax,vmax=vmax),
+                                         rasterized=True)
+                    if args.swept_speed_ceiling:
+                        ax.pcolormesh(freq_edges,edges,np.ma.masked_where(~above[:,keep],above[:,keep]),
+                                      cmap=ListedColormap(['#a985bf']),vmin=0,vmax=1,rasterized=True)
+                    ax.set(title=labels[polar],xlim=(.1,maximum),ylim=(span_min,1))
+                    if not normalized:
+                        print(polar, maximum, len(freq), round((np.isfinite(speed[:,keep])&~above[:,keep]).mean(),4))
+
+                bar = fig.colorbar(mesh,ax=list(axes.flat),extend='both',
+                                   label=f'{quantity} [-]' if normalized else f'{quantity} [m/s]')
+                shown=[.75,0.,-.75] if normalized else [-300,-100,-20,0,20,100,300]
+                bar.set_ticks(shown,labels=[f'{t:g}' for t in shown])
+                fig.supxlabel(r'$St$ [-]')
+                fig.supylabel(r'$\eta$ [-]')
                 if args.swept_speed_ceiling:
-                    ax.pcolormesh(freq_edges,edges,np.ma.masked_where(~above[:,keep],above[:,keep]),
-                                  cmap=ListedColormap(['#a985bf']),vmin=0,vmax=1,rasterized=True)
-                ax.set(title=labels[polar],xlim=(.1,maximum),ylim=(args.span_min,1))
-                print(polar, maximum, len(freq), round((np.isfinite(speed[:,keep])&~above[:,keep]).mean(),4))
-
-            bar = fig.colorbar(mesh,ax=list(axes.flat),extend='both',label=f'{quantity} [m/s]')
-            bar.set_ticks([-300,-100,-20,0,20,100,300],labels=['-300','-100','-20','0','20','100','300'])
-            fig.supxlabel(r'$St$')
-            fig.supylabel(r'Measured span $\eta$')
-            if args.swept_speed_ceiling:
-                fig.suptitle(rf'{quantity} with a post-average ceiling of ${args.swept_speed_factor:g}U_\infty\sin 30^\circ$')
-                fig.legend(handles=[Patch(color='#a985bf',label='Above ceiling'),Patch(color='.85',label='Originally unresolved')],
-                           loc='outside lower center',ncol=2,frameon=False)
-                fig.supxlabel('').set_visible(False)
-                for ax in axes[-1]:
-                    ax.set_xlabel(r'$St$')
-            else:
-                fig.suptitle(f'{quantity} with {len(cases[0][2])-1} segments and a {args.minimum_slope:g} rad/m cutoff (gray: unresolved)')
-            export(fig,base/'exploratory/figures/displacement_directional'/f'psp_surface_band_speed_all_angles_azdes_01_{tag}{output_tag}')
-            plt.close(fig)
+                    fig.suptitle(rf'{quantity} with a post-average ceiling of ${args.swept_speed_factor:g}U_\infty\sin 30^\circ$')
+                    fig.legend(handles=[Patch(color='#a985bf',label='Above ceiling'),Patch(color='.85',label='Originally unresolved')],
+                               loc='outside lower center',ncol=2,frameon=False)
+                    fig.supxlabel('').set_visible(False)
+                    for ax in axes[-1]:
+                        ax.set_xlabel(r'$St$ [-]')
+                else:
+                    fig.suptitle(f'{quantity} with {len(cases[0][2])-1} segments and a {args.minimum_slope:g} rad/m cutoff (gray: unresolved)')
+                export(fig,destination/f'psp_surface_band_speed_all_angles_azdes_01_{tag}{output_tag}{unit_tag}')
+                plt.close(fig)
 
         with plt.rc_context(STYLE):
             fig,axes = plt.subplots(2,3,sharex=True,sharey=True,layout='constrained',
                                     figsize=(240/25.4,145/25.4))
-            for ax,(polar,st,edges,speed,above) in zip(axes.flat,cases):
+            for ax,(polar,st,edges,speed,above,inflow) in zip(axes.flat,cases):
                 keep = st<=maximum
                 freq = st[keep]
                 values = speed[:,keep]
@@ -110,10 +129,10 @@ def main():
             fig.legend(handles=[Patch(color=c,label=name) for c,name in legend],
                        loc='outside lower center',ncol=3,frameon=False)
             for ax in axes[-1]:
-                ax.set_xlabel(r'$St$')
+                ax.set_xlabel(r'$St$ [-]')
             fig.supylabel(r'Fraction of evaluated span [\%]')
             fig.suptitle(f'Directional fractions from the {quantity.lower()} maps')
-            export(fig,base/'exploratory/figures/displacement_directional'/f'psp_speed_direction_fractions_azdes_01_{tag}{output_tag}')
+            export(fig,destination/f'psp_speed_direction_fractions_azdes_01_{tag}{output_tag}')
             plt.close(fig)
 
 

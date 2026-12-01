@@ -17,10 +17,16 @@ from plot_surface_band_gradient import compute
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--minimum-slope',type=float,default=2.)
+    parser.add_argument('--segments',type=int,default=48,
+                        help='Number of spanwise segments between eta 0.4 and 1.0')
     parser.add_argument('--spanwise-component',action='store_true')
     args = parser.parse_args()
+    if args.segments < 1:
+        parser.error('--segments must be at least 1')
+    if args.minimum_slope <= 0:
+        parser.error('--minimum-slope must be positive')
     load_dotenv(ROOT/'.env')
-    torch.set_num_threads(4)
+    torch.set_num_threads(32)
     output = configured_path('OUTPUT_DIR')
     base = output/'psp'
     working = base/'working/displacement_directional'
@@ -76,7 +82,7 @@ def main():
     compute(working,'azdes',st[ids],span,{'target':targets,'coordinates':sampled,'weights':weights},
             case['coeff'][:,ids],case,coords,np.ones(xyz.shape[:2],bool),tri,
             fit['mean_and_mode_smoothing_sigma_pixels'],fit['smoothing_truncate'],
-            sign_filter=False,amplitude_filter=False,segments=48,slope_only=True,st_max=.7,minimum_slope=args.minimum_slope,spanwise_component=args.spanwise_component)
+            sign_filter=False,amplitude_filter=False,segments=args.segments,slope_only=True,st_max=.7,minimum_slope=args.minimum_slope,spanwise_component=args.spanwise_component)
     (working/f'azdes_surface_band_speed_metadata_minslope{args.minimum_slope:g}.json').write_text(json.dumps({
         'mode_source':case['source'],'shock_sha256':sha256(source),
         'geometry_sha256':sha256(geometry),'band_inside_native_xy_hull':bool(inside.all()),

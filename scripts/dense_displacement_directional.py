@@ -58,9 +58,17 @@ def shock_band(xyz, front, found, settings):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--polar', choices=POLARS)
+    parser.add_argument('--segments', type=int, default=48,
+                        help='Number of spanwise segments between eta 0.4 and 1.0')
+    parser.add_argument('--minimum-slope', type=float, default=4.,
+                        help='Minimum shock-normal phase slope in rad/m')
     args = parser.parse_args()
+    if args.segments < 1:
+        parser.error('--segments must be at least 1')
+    if args.minimum_slope <= 0:
+        parser.error('--minimum-slope must be positive')
     load_dotenv(ROOT/'.env')
-    torch.set_num_threads(4)
+    torch.set_num_threads(32)
     output = configured_path('OUTPUT_DIR')
     shocks = output/'psp/paper/mean_shocks'
     records = json.loads((shocks/'extraction.json').read_text())['cases']
@@ -87,8 +95,8 @@ def main():
         compute(working, polar, st[keep], span, band, case['coeff'][:, keep], case,
                 coordinates, mask, triangulation,
                 settings['mean_and_mode_smoothing_sigma_pixels'], settings['smoothing_truncate'],
-                sign_filter=False, amplitude_filter=False, segments=48, slope_only=True,
-                st_max=.7, minimum_slope=4.)
+                sign_filter=False, amplitude_filter=False, segments=args.segments, slope_only=True,
+                st_max=.7, minimum_slope=args.minimum_slope)
 
 
 if __name__ == '__main__':
