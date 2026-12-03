@@ -9,6 +9,7 @@ from scipy.interpolate import LinearNDInterpolator
 from scipy.spatial import Delaunay
 
 from convert_surface import ROOT, configured_path, sha256
+from reference_scales import halfspan
 from mode_similarity_study import prefix_basis, read_case
 from plot_surface_band_gradient import compute
 
@@ -21,7 +22,7 @@ def shock_band(xyz, front, found, settings):
     normals = np.cross(di, dj)
     normals /= np.linalg.norm(normals, axis=-1)[..., None]
 
-    span = (-front[:, 1] + xyz[..., 1].max()) / np.ptp(xyz[..., 1])
+    span = -front[:, 1]/halfspan()
     indices = np.arange(len(front))
     rows = np.flatnonzero(found & np.isfinite(front).all(axis=1) &
                           (span >= settings['span_min']) & (indices >= 5) &

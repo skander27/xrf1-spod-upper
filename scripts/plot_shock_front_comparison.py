@@ -5,6 +5,7 @@ from pathlib import Path
 import numpy as np
 from dotenv import load_dotenv
 from convert_surface import ROOT, configured_path, sha256
+from reference_scales import halfspan
 from plot_style import STYLE, export
 
 
@@ -15,7 +16,7 @@ def normalized_front(front, coordinates):
     x=coordinates[...,0]
     span=-front[:,1]
     grid_span=-coordinates[...,1]
-    eta=(span-grid_span.min())/(grid_span.max()-grid_span.min())
+    eta=span/halfspan()
     chord_fraction=(front[:,0]-x[:,0])/(x[:,-1]-x[:,0])
     return eta,chord_fraction
 

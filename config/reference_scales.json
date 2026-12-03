@@ -1,5 +1,6 @@
 {
   "definition": "St = frequency_hz * mean_aerodynamic_chord_m / inflow_velocity_m_per_s",
+  "halfspan_m": 0.7819,
   "numerical": {
     "mean_aerodynamic_chord_m": 0.1965,
     "inflow_velocity_m_per_s": 211.446304332802,

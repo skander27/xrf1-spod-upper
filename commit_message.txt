@@ -1,0 +1,20 @@
+Redefine eta by the physical half span and parameterize the full-chord energy map
+
+Add halfspan_m = 0.7819 to config/reference_scales.json with a halfspan()
+helper and define eta = outboard distance / half span everywhere it was
+previously referenced to the grid bounding box (0.701081 m): the PSP and
+AZDES shock-band stations, the full-chord energy map, the shock front
+comparison, the PSP moments guide contours, and the stored trailing-edge
+separation span_fraction. The section-internal search of the separation
+extraction keeps its own fraction so the marker station is unchanged.
+Segment lower edges (0.4) and span_min now denote physical eta; under the
+old normalization identical flags selected spans shifted by up to 0.097
+eta. No stored coordinates change, so SVD checkpoints, preprocessing and
+extraction hashes stay valid.
+
+Also parameterize the full-chord modal energy figure: --span-range,
+--segments and --st-band replace the hardcoded linspace(.45, 1, 45)
+window and the St 0.1-0.7 computation band, the display variants derive
+from the band (zoom 0.35 plus the band upper limit, defaults reproduce
+035/070), and figure stems and npz caches are tagged whenever off
+default while defaults keep the previous names byte-for-byte.

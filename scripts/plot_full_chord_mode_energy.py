@@ -7,6 +7,7 @@ import numpy as np
 import torch
 from dotenv import load_dotenv
 from convert_surface import ROOT, configured_path, sha256
+from reference_scales import halfspan
 from mode_similarity_study import POLARS, read_case, prefix_basis
 from plot_style import STYLE, export
 from psp_settings import selected_result
@@ -14,7 +15,7 @@ from psp_settings import selected_result
 CASES = ['0257','0258','azdes','0259','0260','0261']
 
 
-def compute(output, working, key, edges):
+def compute(output, working, key, edges, band, data_tag):
     case = read_case(output,key)
     prefix_basis(case,working)
     numerical = key=='azdes'
@@ -29,8 +30,10 @@ def compute(output, working, key, edges):
     else:
         y = -case['coordinates'][:,1]/1000
         spectra = selected_result(output,key)/'spectra.npz'
-    span = (y-grid_y.min())/np.ptp(grid_y)
-    keep = (case['St']>=.1)&(case['St']<=.7)
+    span = y/halfspan()
+    keep = (case['St']>=band[0])&(case['St']<=band[1])
+    if not keep.any():
+        raise ValueError(f'Empty Strouhal band for {key}')
     st = case['St'][keep]
     coeff = case['coeff'][:,keep]
     assert sha256(spectra)==case['source']['spectra_sha256']
@@ -52,7 +55,7 @@ def compute(output, working, key, edges):
         fractions.append(share.clip(0))
     fractions = np.array(fractions)
     np.testing.assert_allclose(fractions.sum(0),1,atol=1e-8,rtol=0)
-    np.savez_compressed(working/f'polar_{key}_full_chord_energy.npz',St=st,span_edges=edges,
+    np.savez_compressed(working/f'polar_{key}_full_chord_energy{data_tag}.npz',St=st,span_edges=edges,
                         modal_fraction=fractions[:-1],outside_fraction=fractions[-1],
                         leading_eigenvalue=eigenvalue,segment_energy=fractions[:-1]*eigenvalue)
     print(key,len(st),'bins',flush=True)
@@ -67,7 +70,19 @@ def main():
                          help='Mark the peak of the energy summed over the displayed span')
     parser.add_argument('--buffered-peak',action='store_true')
     parser.add_argument('--muted',action='store_true',help='Reduce colormap contrast')
+    parser.add_argument('--span-range',type=float,nargs=2,default=[.45,1.],
+                        metavar=('LOW','HIGH'),help='Span segment window')
+    parser.add_argument('--segments',type=int,default=45,
+                        help='Number of span segments')
+    parser.add_argument('--st-band',type=float,nargs=2,default=[.1,.7],
+                        metavar=('LOW','HIGH'),help='Strouhal band for the computation')
     args = parser.parse_args()
+    if not 0 < args.span_range[0] < args.span_range[1] <= 1:
+        parser.error('--span-range must satisfy 0 < LOW < HIGH <= 1')
+    if args.segments < 1:
+        parser.error('--segments must be at least 1')
+    if not args.st_band[0] < args.st_band[1]:
+        parser.error('--st-band must satisfy LOW < HIGH')
     if args.buffered_peak and not args.mark_concentration:
         parser.error('--buffered-peak requires --mark-concentration')
     load_dotenv(ROOT/'.env')
@@ -78,8 +93,13 @@ def main():
     destination = output/'psp/exploratory/figures/spanwise_mode_energy'
     paper_destination = output/'psp/paper/figures/spanwise_mode_energy'
     destination.mkdir(parents=True,exist_ok=True);paper_destination.mkdir(parents=True,exist_ok=True)
-    edges = np.linspace(.45,1,45)
-    cases = {key:compute(output,working,key,edges) for key in CASES}
+    edges = np.linspace(args.span_range[0],args.span_range[1],args.segments+1)
+    span_tag = '_span45' if args.span_range == [.45,1.] else f'_span{100*args.span_range[0]:g}-{100*args.span_range[1]:g}'
+    segments_tag = '' if args.segments == 45 else f'_segments{args.segments}'
+    st_tag = '' if args.st_band == [.1,.7] else f'_st{args.st_band[0]:g}_{args.st_band[1]:g}'
+    figure_tag = span_tag + segments_tag + st_tag
+    data_tag = (span_tag if args.span_range != [.45,1.] else '') + segments_tag + st_tag
+    cases = {key:compute(output,working,key,edges,args.st_band,data_tag) for key in CASES}
     # Use the established dataset references from the spectral comparison.
     peaks = {key:float(np.max(cases[key][1][cases[key][0]>=.2])) for key in ['0258','azdes']}
     maps = {key:cases[key][2]/peaks['azdes' if key=='azdes' else '0258'] for key in CASES}
@@ -100,7 +120,8 @@ def main():
         colors = cmap(np.linspace(0,1,256))
         colors[:,:3] = .72*colors[:,:3]+.28*.5
         cmap = ListedColormap(colors,name='muted_viridis')
-    for upper,tag in [(.35,'035'),(.7,'070')]:
+    for upper in sorted({min(.35,args.st_band[1]),args.st_band[1]}):
+        tag = f'{int(round(upper*100)):03d}'
         with plt.rc_context(STYLE):
             fig,axes = plt.subplots(2,3,sharex=True,sharey=True,figsize=(240/25.4,145/25.4),layout='constrained')
             annotations = {};energy_axes=[]
@@ -205,7 +226,7 @@ def main():
                 xlabels.append(fig.supxlabel(r'$St$'))
             supylabel_text=fig.supylabel(r'Measured span $\eta$')
             suptitle_text=fig.suptitle('Full-chord leading SPOD modal energy')
-            stem = destination/f'psp_azdes_full_chord_modal_energy_01_{tag}_span45'
+            stem = destination/f'psp_azdes_full_chord_modal_energy_01_{tag}{figure_tag}'
             if args.mark_concentration:
                 stem = stem.with_name(stem.name+('_marked90_buffered_peak' if args.buffered_peak else '_marked90'))
             if args.span_integrated_peak:

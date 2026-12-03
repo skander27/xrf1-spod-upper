@@ -20,6 +20,10 @@ def reference(dataset,polar=None):
     return chord,velocity
 
 
+def halfspan():
+    return float(json.loads(CONFIG.read_text())['halfspan_m'])
+
+
 def frequency_hz(frequency,dataset):
     values=np.asarray(frequency,dtype=np.float64)
     if dataset=='numerical':

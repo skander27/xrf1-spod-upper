@@ -7,6 +7,7 @@ import numpy as np
 from scipy.ndimage import gaussian_filter1d
 from dotenv import load_dotenv
 from convert_surface import ROOT, configured_path, sha256
+from reference_scales import halfspan
 from extract_psp_mean_shocks import POLARS
 
 
@@ -40,7 +41,7 @@ def extract_section(mean, coordinates, keep, chord_fraction=.95, search=(.2,.65)
     index=int(np.argmax(np.where(candidates,np.abs(slope),-np.inf)))
     return dict(section_xyz_m=points,mean_cp=np.where(valid,values,np.nan),valid=valid,
         filtered_cp=np.interp(span,uniform,filtered),dcp_dspan_per_m=slope,
-        span_fraction=fraction,candidate=candidates,index=index,
+        span_fraction=span/halfspan(),candidate=candidates,index=index,
         marker_xyz_m=points[index],trailing_edge_xyz_m=coordinates[index,-1])
 
 

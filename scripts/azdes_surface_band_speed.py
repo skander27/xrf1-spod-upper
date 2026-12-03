@@ -10,6 +10,7 @@ from scipy.interpolate import LinearNDInterpolator
 from scipy.spatial import Delaunay
 from flowtorch.data import map_points_to_grid_2d
 from convert_surface import ROOT, configured_path, sha256
+from reference_scales import halfspan
 from mode_similarity_study import read_case, prefix_basis
 from plot_surface_band_gradient import compute
 
@@ -40,7 +41,7 @@ def main():
     with np.load(source) as data:
         xyz = data['coordinates'][::step,::step].copy()/1000
         front = data['front'][::step].copy()
-    span = (-front[:,1]+xyz[...,1].max())/np.ptp(xyz[...,1])
+    span = -front[:,1]/halfspan()
     keep = np.isfinite(front).all(axis=1)&(span>=.4)
     front,span = front[keep],span[keep]
     order = np.argsort(span)

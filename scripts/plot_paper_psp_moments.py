@@ -5,6 +5,7 @@ from pathlib import Path
 import numpy as np
 from dotenv import load_dotenv
 from convert_surface import ROOT, configured_path, sha256
+from reference_scales import halfspan
 from plot_style import STYLE, WIDTH_MM, export
 
 
@@ -88,7 +89,7 @@ def main():
                 if case['dataset'] == 'PSP':
                     ax.pcolormesh(horizontal, -chord, overlay, shading='nearest',
                         cmap=ListedColormap(['white']), vmin=0, vmax=1, alpha=args.mask_alpha, rasterized=True)
-                eta=(span-span.min())/(span.max()-span.min())
+                eta=span/halfspan()
                 xi=(chord-chord[:,:1])/(chord[:,-1:]-chord[:,:1])
                 grid_color='0.2' if col == 0 else '0.65'
                 for reference in (eta,xi):
