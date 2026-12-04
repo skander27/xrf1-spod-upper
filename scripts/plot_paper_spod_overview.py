@@ -84,7 +84,7 @@ def main():
         eigenvalues.append(torch.from_numpy(values))
         bandwidths.append(torch.from_numpy(frequency_hz(bandwidth, dataset)))
         timescales.append(chord/velocity)
-        titles.append(rf'({chr(97+index)}) '+('AZDES' if numerical else 'PSP')
+        titles.append(rf'({chr(97+index)}) '+('AZDES' if numerical else rf'uPSP')
                       + rf', $\alpha={angle:g}^\circ$')
         metadata.append({'dataset': dataset, 'polar': None if numerical else polar,
                          'angle_deg': angle, 'rank': rank, 'tolerance': tolerance,
@@ -236,7 +236,7 @@ def main():
                     raise ValueError('Invalid eigenvalue curve')
                 keep = (coordinate >= .05) & (coordinate <= x_upper) & (leading > 0)
                 visible_values.extend(leading[keep])
-                label = ('AZDES' if polar == 'numerical' else 'PSP') + rf', $\alpha={angle:g}^\circ$'
+                label = ('AZDES' if polar == 'numerical' else rf'uPSP') + rf', $\alpha={angle:g}^\circ$'
                 line, = ax.plot(coordinate[coordinate > 0], leading[coordinate > 0],
                                 color='C1' if polar == 'numerical' else f'C{index}',
                                 linestyle='--' if polar == 'numerical' else '-',
