@@ -200,8 +200,8 @@ def main():
                     ax.axvline(.2,color='white',ls='--',lw=.8,zorder=4)
                     annotations[key] = {'peak_St':float(peak_st),'peak_span':float(peak_eta),
                                         'outlined_energy_fraction':float(mass[selected].sum()/mass.sum())}
-                label = r'AZDES $\alpha=4.0^\circ$' if key=='azdes' else rf'PSP $\alpha={POLARS[key]:.1f}^\circ$'
-                ax.set(title=label,xlim=(.1,upper),ylim=(.45,1))
+                label = r'AZDES $\alpha=4.0^\circ$' if key=='azdes' else rf'uPSP $\alpha={POLARS[key]:.1f}^\circ$'
+                ax.set(title=label,xlim=(args.st_band[0],upper),ylim=(args.span_range[0],args.span_range[1]))
             cbar=fig.colorbar(mesh,ax=list(axes.flat),extend='both',label='Segment modal energy / reference eigenvalue')
             xlabels=[]
             if args.mark_concentration:
@@ -258,7 +258,7 @@ def main():
                 if index%3==2:energy_ax.set_ylabel('Integrated energy / reference',color='C3')
             for ax in axes[:,0]:ax.set_ylabel(r'$\eta$ [-]')
             for index,(ax,key) in enumerate(zip(axes.flat,CASES)):
-                label = r'AZDES $\alpha=4.0^\circ$' if key=='azdes' else rf'PSP $\alpha={POLARS[key]:.1f}^\circ$'
+                label = r'AZDES $\alpha=4.0^\circ$' if key=='azdes' else rf'uPSP $\alpha={POLARS[key]:.1f}^\circ$'
                 ax.set_title(rf'({chr(97+index)}) '+label)
             for ax in axes.flat:ax.grid(alpha=.8,linestyle=':',linewidth=.8)
             paper_stem=paper_destination/stem.name
