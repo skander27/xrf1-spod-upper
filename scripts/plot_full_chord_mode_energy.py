@@ -10,9 +10,16 @@ from convert_surface import ROOT, configured_path, sha256
 from reference_scales import halfspan
 from mode_similarity_study import POLARS, read_case, prefix_basis
 from plot_style import STYLE, export
+from matplotlib.patheffects import Stroke, Normal
 from psp_settings import selected_result
 
 CASES = ['0257','0258','azdes','0259','0260','0261']
+
+
+def separation_eta(output):
+    """Trailing-edge separation span position in eta for every case."""
+    from plot_band_mode_magnitude import separation_markers
+    return {key: -marker[1]/halfspan() for key, marker in separation_markers(output).items()}
 
 
 def compute(output, working, key, edges, band, data_tag):
@@ -76,6 +83,8 @@ def main():
                         help='Number of span segments')
     parser.add_argument('--st-band',type=float,nargs=2,default=[.1,.7],
                         metavar=('LOW','HIGH'),help='Strouhal band for the computation')
+    parser.add_argument('--separation',action='store_true',
+                        help='Draw the extracted trailing-edge separation span position')
     args = parser.parse_args()
     if not 0 < args.span_range[0] < args.span_range[1] <= 1:
         parser.error('--span-range must satisfy 0 < LOW < HIGH <= 1')
@@ -100,6 +109,7 @@ def main():
     figure_tag = span_tag + segments_tag + st_tag
     data_tag = (span_tag if args.span_range != [.45,1.] else '') + segments_tag + st_tag
     cases = {key:compute(output,working,key,edges,args.st_band,data_tag) for key in CASES}
+    separation = separation_eta(output) if args.separation else {}
     # Use the established dataset references from the spectral comparison.
     peaks = {key:float(np.max(cases[key][1][cases[key][0]>=.2])) for key in ['0258','azdes']}
     maps = {key:cases[key][2]/peaks['azdes' if key=='azdes' else '0258'] for key in CASES}
@@ -152,7 +162,7 @@ def main():
                     energy_ax.tick_params(axis='y',colors='C3',right=panel%3==2,
                                           labelright=panel%3==2)
                     if panel%3==2:
-                        energy_ax.set_ylabel('Integrated energy / reference',color='C3')
+                        energy_ax.set_ylabel(r'Integrated energy / $\lambda_{\mathrm{ref}}$ [-]',color='C3')
                     if local_st<=upper:
                         energy_ax.plot(local_st,local_eta,transform=ax.transData,
                                        marker='*',ms=8,mfc='#ffbf48',mec='.15',mew=.65,zorder=6)
@@ -202,7 +212,11 @@ def main():
                                         'outlined_energy_fraction':float(mass[selected].sum()/mass.sum())}
                 label = r'AZDES $\alpha=4.0^\circ$' if key=='azdes' else rf'uPSP $\alpha={POLARS[key]:.1f}^\circ$'
                 ax.set(title=label,xlim=(args.st_band[0],upper),ylim=(args.span_range[0],args.span_range[1]))
-            cbar=fig.colorbar(mesh,ax=list(axes.flat),extend='both',label='Segment modal energy / reference eigenvalue')
+                ax.set_yticks(np.round(np.arange(args.span_range[0],args.span_range[1]+1e-9,.1),2))
+                if args.separation:
+                    ax.axhline(separation[key],color='white',ls='--',lw=1.2,alpha=.6,
+                               path_effects=[Stroke(linewidth=2.5,foreground='black'),Normal()])
+            cbar=fig.colorbar(mesh,ax=list(axes.flat),extend='both',label=r'Segment modal energy / $\lambda_{\mathrm{ref}}$')
             xlabels=[]
             if args.mark_concentration:
                 fig.legend(handles=[
@@ -252,10 +266,10 @@ def main():
             supylabel_text.set_visible(False);suptitle_text.set_visible(False)
             for artist in xlabels:artist.set_text(artist.get_text()+' [-]')
             for ax in axes[-1]:ax.set_xticks(np.unique(np.round(np.r_[np.arange(.1,upper,.1),upper],2)))
-            cbar.set_label('Segment modal energy / reference eigenvalue [-]')
+            cbar.set_label(r'Segment modal energy / $\lambda_{\mathrm{ref}}$ [-]')
             for index,energy_ax in enumerate(energy_axes):
                 energy_ax.set_ylim(0,8)
-                if index%3==2:energy_ax.set_ylabel('Integrated energy / reference',color='C3')
+                if index%3==2:energy_ax.set_ylabel(r'Integrated energy / $\lambda_{\mathrm{ref}}$ [-]',color='C3')
             for ax in axes[:,0]:ax.set_ylabel(r'$\eta$ [-]')
             for index,(ax,key) in enumerate(zip(axes.flat,CASES)):
                 label = r'AZDES $\alpha=4.0^\circ$' if key=='azdes' else rf'uPSP $\alpha={POLARS[key]:.1f}^\circ$'
