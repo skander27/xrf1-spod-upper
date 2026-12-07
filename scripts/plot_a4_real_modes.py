@@ -199,8 +199,9 @@ def main():
                                                          color='.2', lw=1))
                     direction_artists.append(artist)
                     ax.plot(*sep_pos, marker='x', color='black', ms=4.5, mew=1.2, zorder=6)
-                    ax.text(-.08, .5, f'{case["St"][bins[row]]:.3f}', transform=ax.transAxes,
-                            ha='right', va='center')
+                    if col == 0:
+                        ax.text(-.08, .5, f'{case["St"][bins[row]]:.3f}', transform=ax.transAxes,
+                                ha='right', va='center')
                     if row == 0:
                         ax.set_title(title, pad=5)
             fig.text(.042, .943, r'$St$', ha='center')
