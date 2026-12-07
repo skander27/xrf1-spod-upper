@@ -26,13 +26,15 @@ def main():
     base = configured_path('OUTPUT_DIR')/'psp'
     working = base/'working/displacement_directional'
     destination = base/'exploratory/figures/displacement_directional'
+    paper_destination = base/'paper/figures/displacement_directional'
     destination.mkdir(parents=True, exist_ok=True)
+    paper_destination.mkdir(parents=True, exist_ok=True)
     segments_tag = '' if args.segments == 12 else f'_segments{args.segments}'
     suffix = f'_no_sign_filter_no_amplitude_filter_slope_only{segments_tag}_stmax0.7'
     cases = []
     component_tag = '_direct_spanwise' if args.spanwise_component else ''
     quantity = 'Spanwise phase velocity' if args.spanwise_component else 'Along-shock phase speed'
-    labels = {polar:rf'PSP $\alpha={POLARS[polar]:.1f}^\circ$' for polar in ['0257','0258','0259','0260','0261']}
+    labels = {polar:rf'uPSP $\alpha={POLARS[polar]:.1f}^\circ$' for polar in ['0257','0258','0259','0260','0261']}
     labels['azdes'] = r'AZDES $\alpha=4.0^\circ$'
     for polar in ['0257','0258','azdes','0259','0260','0261']:
         with np.load(working/f'polar_{polar}_surface_band_speed{suffix}{threshold_tag}{component_tag}.npz') as data:
@@ -81,6 +83,7 @@ def main():
                         ax.pcolormesh(freq_edges,edges,np.ma.masked_where(~above[:,keep],above[:,keep]),
                                       cmap=ListedColormap(['#a985bf']),vmin=0,vmax=1,rasterized=True)
                     ax.set(title=labels[polar],xlim=(.1,maximum),ylim=(span_min,1))
+                    ax.set_xticks(np.round(np.arange(.1,maximum+1e-9,.1),2))
                     if not normalized:
                         print(polar, maximum, len(freq), round((np.isfinite(speed[:,keep])&~above[:,keep]).mean(),4))
 
@@ -91,15 +94,17 @@ def main():
                 fig.supxlabel(r'$St$ [-]')
                 fig.supylabel(r'$\eta$ [-]')
                 if args.swept_speed_ceiling:
-                    fig.suptitle(rf'{quantity} with a post-average ceiling of ${args.swept_speed_factor:g}U_\infty\sin 30^\circ$')
+                    suptitle_text = fig.suptitle(rf'{quantity} with a post-average ceiling of ${args.swept_speed_factor:g}U_\infty\sin 30^\circ$')
                     fig.legend(handles=[Patch(color='#a985bf',label='Above ceiling'),Patch(color='.85',label='Originally unresolved')],
                                loc='outside lower center',ncol=2,frameon=False)
                     fig.supxlabel('').set_visible(False)
                     for ax in axes[-1]:
                         ax.set_xlabel(r'$St$ [-]')
                 else:
-                    fig.suptitle(f'{quantity} with {len(cases[0][2])-1} segments and a {args.minimum_slope:g} rad/m cutoff (gray: unresolved)')
+                    suptitle_text = fig.suptitle(f'{quantity} with {len(cases[0][2])-1} segments and a {args.minimum_slope:g} rad/m cutoff (gray: unresolved)')
                 export(fig,destination/f'psp_surface_band_speed_all_angles_azdes_01_{tag}{output_tag}{unit_tag}')
+                suptitle_text.set_visible(False)
+                export(fig,paper_destination/f'psp_surface_band_speed_all_angles_azdes_01_{tag}{output_tag}{unit_tag}')
                 plt.close(fig)
 
         with plt.rc_context(STYLE):
@@ -118,6 +123,7 @@ def main():
                 np.testing.assert_allclose(fractions.sum(0),1,atol=1e-12)
                 ax.stackplot(freq,100*fractions,colors=['C0','C1','.85','#a985bf'])
                 ax.set(title=labels[polar],xlim=(.1,maximum),ylim=(0,100))
+                ax.set_xticks(np.round(np.arange(.1,maximum+1e-9,.1),2))
                 ax.grid(ls=':',alpha=.35)
                 if maximum==.70:
                     working_file=working/f'polar_{polar}_speed_direction_fractions{output_tag}.npz'
@@ -131,8 +137,10 @@ def main():
             for ax in axes[-1]:
                 ax.set_xlabel(r'$St$ [-]')
             fig.supylabel(r'Fraction of evaluated span [\%]')
-            fig.suptitle(f'Directional fractions from the {quantity.lower()} maps')
+            suptitle_text = fig.suptitle(f'Directional fractions from the {quantity.lower()} maps')
             export(fig,destination/f'psp_speed_direction_fractions_azdes_01_{tag}{output_tag}')
+            suptitle_text.set_visible(False)
+            export(fig,paper_destination/f'psp_speed_direction_fractions_azdes_01_{tag}{output_tag}')
             plt.close(fig)
 
 
