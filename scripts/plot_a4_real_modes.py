@@ -14,6 +14,7 @@ from mode_similarity_study import POLARS, prefix_basis, read_case
 from plot_full_chord_mode_energy import CASES
 from plot_band_mode_magnitude import chord_limits, replace_masked_values, separation_markers
 from plot_style import STYLE, export
+from reference_scales import halfspan
 
 TARGETS = np.array([.10, .15, .20, .25, .40, .60])
 SPEED_SUFFIX = '_no_sign_filter_no_amplitude_filter_slope_only_segments48_stmax0.7_minslope4'
@@ -70,6 +71,8 @@ def main():
     parser.add_argument('--inverse', action='store_true',
                         help='Swap the layout: St along the columns and cases along the rows, '
                              'or the reverse of the automatic choice')
+    parser.add_argument('--isolines', action='store_true',
+                        help='Draw 25/50/75 percent chord and span isolines as in the mean Cp figure')
     args = parser.parse_args()
     targets = np.array(args.st_targets) if args.st_targets else TARGETS
     if len(targets) < 1:
@@ -125,6 +128,29 @@ def main():
             title = 'uPSP\n' + rf'$\alpha={POLARS[key]:.1f}^\circ$'
         prepared[key] = dict(case=case, bins=bins, speeds=speeds, modes=modes, xy=xy,
                              faces=faces, grid=grid, outline=outline, title=title)
+    iso = {}
+    if args.isolines:
+        from matplotlib.tri import Triangulation
+        for key in CASES:
+            data = prepared[key]
+            if key == 'azdes':
+                xy = data['xy']
+                samples = np.linspace(xy[:, 1].min()+1e-9, xy[:, 1].max()-1e-9, 241)
+                low = np.array([chord_limits(data['outline'], span)[0] for span in samples])
+                high = np.array([chord_limits(data['outline'], span)[1] for span in samples])
+                chord = (xy[:, 0]-np.interp(xy[:, 1], samples, low)) \
+                        /(np.interp(xy[:, 1], samples, high)-np.interp(xy[:, 1], samples, low))
+                faces = data['faces']
+                if faces.shape[1] == 4:
+                    triangles = np.concatenate([faces[:, [0, 1, 2]], faces[:, [0, 2, 3]]], axis=0)
+                else:
+                    triangles = faces
+                iso[key] = (Triangulation(xy[:, 0], xy[:, 1], triangles), xy[:, 1]/halfspan(), chord)
+            else:
+                grid = data['grid']
+                gx, gy = grid[..., 0]/1000, -grid[..., 1]/1000
+                iso[key] = (gx, gy, gy/halfspan(),
+                            (grid[..., 0]-grid[:, :1, 0])/(grid[:, -1:, 0]-grid[:, :1, 0]))
     for paper in ([False] if args.animate else (False, True)):
         lower = reference_span.min() if paper else reference_span.min() + .4*np.ptp(reference_span)
         x_left = .94 if not paper else min(data['xy'][:,0].min() for data in prepared.values())-.015
@@ -199,6 +225,14 @@ def main():
                                              shading='nearest', cmap='RdBu_r', norm=norm, rasterized=True)
                     ax.set(xlim=(x_left, 1.31), ylim=(lower, upper), aspect='equal')
                     ax.set_axis_off()
+                    if args.isolines:
+                        style = dict(colors='0.2', linestyles='--', linewidths=.6, alpha=.8, zorder=3)
+                        if key == 'azdes':
+                            for values in iso[key][1:]:
+                                ax.tricontour(iso[key][0], values, levels=[.25, .5, .75], **style)
+                        else:
+                            for values in iso[key][2:]:
+                                ax.contour(iso[key][0], iso[key][1], values, levels=[.25, .5, .75], **style)
                     if args.animate:
                         # Unit frequency represents cycle phase, independently of physical period.
                         sequence = reconstruct(torch.from_numpy(aligned[:, ti]), 1., frames).numpy()
@@ -255,6 +289,7 @@ def main():
                          'Choose the sign so the strongest absolute real value is positive.',
             'display': 'Each mode divided by its displayed-span 95th percentile magnitude.',
             'inpaint_masked': bool(args.inpaint_masked),
+            'isolines': bool(args.isolines),
             'cases': records,
         }, indent=2)+'\n')
 
