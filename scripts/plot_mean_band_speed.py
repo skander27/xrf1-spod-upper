@@ -98,7 +98,7 @@ def main():
             resolved_width = (width*valid).sum(axis=0)
             mean = np.divide((width*np.where(valid,speed,0)).sum(axis=0),resolved_width,
                              out=np.full(len(st),np.nan),where=resolved_width>0)
-            label = r'AZDES $\alpha=4.0^\circ$' if polar=='azdes' else rf'PSP $\alpha={POLARS[polar]:.1f}^\circ$'
+            label = r'AZDES $\alpha=4.0^\circ$' if polar=='azdes' else rf'uPSP $\alpha={POLARS[polar]:.1f}^\circ$'
             chord,inflow = reference("numerical") if polar=="azdes" else reference("psp",polar)
             plotted = mean/inflow if args.normalize else mean
             color = 'C1' if polar=='azdes' else f'C{index}'
@@ -173,7 +173,7 @@ def main():
         if args.wavelength and not args.normalize:
             ax.set_ylabel(r'$\lambda$ [m]')
         elif args.normalize:
-            ax.set_ylabel(r'$\langle c_s\rangle/U_\infty$ [-]')
+            ax.set_ylabel(r'$\langle u_c\rangle/U_\infty$ [-]')
         else:
             ax.set_ylabel('Mean along-shock phase speed [m/s]')
         if not (args.wavelength and not args.normalize):
@@ -183,7 +183,7 @@ def main():
         ax.legend(ncol=2)
         if both:
             ax2.set_xlabel(r'$St$ [-]')
-            ax2.set_ylabel(r'$\lambda/c_{MAC}$ [-]')
+            ax2.set_ylabel(r'$\lambda/c_{ref}$ [-]')
             ax2.set_ylim(0,None)
             ax2.grid(ls=':',alpha=.4)
             ax2.axhline(0,color='.5',ls=':',lw=.7)
@@ -202,9 +202,9 @@ def main():
                 right.plot(angle[-1],slope[-1],'^',color=slope_color,mfc='white',mew=1.3,label='AZDES slope')[0],
             ]
             summary.set(xlabel=r'Angle of attack $\alpha$ [deg]',xticks=angle[:-1],
-                        ylabel=rf'Fitted $\langle c_s\rangle/U_\infty$ at $St={st_mid:g}$',
+                        ylabel=rf'Fitted $\langle u_c\rangle/U_\infty$ at $St={st_mid:g}$',
                         title='Speed and slope with spanwise spread')
-            right.set_ylabel(r'Fit slope $\mathrm{d}(\langle c_s\rangle/U_\infty)/\mathrm{d}St$',color=slope_color)
+            right.set_ylabel(r'Fit slope $\mathrm{d}(\langle u_c\rangle/U_\infty)/\mathrm{d}St$',color=slope_color)
             right.tick_params(axis='y',labelcolor=slope_color)
             summary.yaxis.label.set_color(speed_color)
             summary.tick_params(axis='y',labelcolor=speed_color)
@@ -227,7 +227,17 @@ def main():
             fig.suptitle(r'Linear fits of mean along-shock phase speed')
         else:
             fig.suptitle(rf'Along-shock phase speed averaged over ${args.span_range[0]:.2f}\leq\eta\leq{args.span_range[1]:.2f}$')
-        export(fig,base/'exploratory/figures/displacement_directional'/f'psp_azdes_mean_band_speed{name_tag}{tag}')
+        exploratory = base/'exploratory/figures/displacement_directional'
+        export(fig,exploratory/f'psp_azdes_mean_band_speed{name_tag}{tag}')
+        if both:
+            ax.set_ylim(.15,.8)
+            ax2.set_ylim(.25,None)
+            ax.tick_params(axis='x',which='both',bottom=False,labelbottom=False)
+            for text in fig.texts:
+                text.set_visible(False)
+            paper = base/'paper/figures/displacement_directional'
+            paper.mkdir(parents=True,exist_ok=True)
+            export(fig,paper/f'psp_azdes_mean_band_speed{name_tag}{tag}')
         plt.close(fig)
 
 
