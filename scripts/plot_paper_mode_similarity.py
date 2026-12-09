@@ -12,8 +12,8 @@ from convert_surface import ROOT, configured_path, sha256
 from psp_settings import selected_settings
 from plot_style import STYLE, WIDTH_MM, export
 
-CASES = [('0257', 'PSP', 3.5), ('0258', 'PSP', 4), ('azdes', 'AZDES', 4),
-         ('0259', 'PSP', 4.5), ('0260', 'PSP', 5), ('0261', 'PSP', 6)]
+CASES = [('0257', 'uPSP', 3.5), ('0258', 'uPSP', 4), ('azdes', 'AZDES', 4),
+         ('0259', 'uPSP', 4.5), ('0260', 'uPSP', 5), ('0261', 'uPSP', 6)]
 
 
 def draw(output, destination, upper, no_tex=False, levels=None, cmap=None):
@@ -60,7 +60,7 @@ def draw(output, destination, upper, no_tex=False, levels=None, cmap=None):
             ax.collections[0].set_array(np.ma.array(expected,mask=hidden))
             np.testing.assert_array_equal(np.ma.getmaskarray(ax.collections[0].get_array()),hidden)
             ax.set(xlim=(.1,upper),ylim=(.1,upper),aspect='equal',xlabel='',ylabel='')
-            ticks=[.1,.3,.5,.7] if upper==.7 else [v for v in [.1,.15,.2,.25,.3,.35] if v<=upper]
+            ticks=np.round(np.arange(.1,upper+1e-9,.1),2) if upper==.7 else [v for v in [.1,.15,.2,.25,.3,.35] if v<=upper]
             ax.set_xticks(ticks);ax.set_yticks(ticks)
             ax.grid(alpha=.4, linestyle=':', linewidth=.8)
             ax.set_title(rf'({chr(97+index)}) {label}, $\alpha={angle:.1f}^\circ$',fontsize=9)
