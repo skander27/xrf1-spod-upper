@@ -68,7 +68,7 @@ def main():
             with plt.rc_context(STYLE):
                 fig,axes = plt.subplots(2,3,sharex=True,sharey=True,layout='constrained',
                                         figsize=(240/25.4,145/25.4))
-                for ax,(polar,st,edges,speed,above,inflow) in zip(axes.flat,cases):
+                for index,(ax,(polar,st,edges,speed,above,inflow)) in enumerate(zip(axes.flat,cases)):
                     keep = st<=maximum
                     freq = st[keep]
                     freq_edges = np.r_[freq[0]-np.diff(freq)[0]/2,
@@ -82,13 +82,13 @@ def main():
                     if args.swept_speed_ceiling:
                         ax.pcolormesh(freq_edges,edges,np.ma.masked_where(~above[:,keep],above[:,keep]),
                                       cmap=ListedColormap(['#a985bf']),vmin=0,vmax=1,rasterized=True)
-                    ax.set(title=labels[polar],xlim=(.1,maximum),ylim=(span_min,1))
+                    ax.set(title=rf'({chr(97+index)}) {labels[polar]}',xlim=(.1,maximum),ylim=(span_min,1))
                     ax.set_xticks(np.round(np.arange(.1,maximum+1e-9,.1),2))
                     if not normalized:
                         print(polar, maximum, len(freq), round((np.isfinite(speed[:,keep])&~above[:,keep]).mean(),4))
 
                 bar = fig.colorbar(mesh,ax=list(axes.flat),extend='both',
-                                   label=f'{quantity} [-]' if normalized else f'{quantity} [m/s]')
+                                   label=r'$u_c/U_\infty$' if normalized else f'{quantity} [m/s]')
                 shown=[.75,0.,-.75] if normalized else [-300,-100,-20,0,20,100,300]
                 bar.set_ticks(shown,labels=[f'{t:g}' for t in shown])
                 fig.supxlabel(r'$St$ [-]')
