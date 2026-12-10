@@ -6,7 +6,7 @@ from dotenv import load_dotenv
 from convert_surface import ROOT, configured_path
 from mode_similarity_study import POLARS
 from plot_style import STYLE, export
-from reference_scales import reference
+from reference_scales import halfspan, reference
 
 
 def main():
@@ -19,6 +19,8 @@ def main():
     parser.add_argument('--wavelength',action='store_true',
                         help='Plot the phase wavelength from the window means (a second panel with --normalize)')
     parser.add_argument('--fits-only',action='store_true')
+    parser.add_argument('--wavelength-comparison',action='store_true',
+                        help='CSV of St, u_c and wavelength for uPSP alpha=4 vs AZDES, with the AZDES-uPSP wavelength difference')
     parser.add_argument('--angle-summary',action='store_true')
     parser.add_argument('--segments',type=int,default=48,
                         help='Number of spanwise segments in the saved band speeds')
@@ -35,6 +37,8 @@ def main():
         parser.error('--minimum-slope must be positive')
     if not args.span_range[0] < args.span_range[1]:
         parser.error('--span-range must satisfy LOW < HIGH')
+    if args.wavelength_comparison and args.window_means is None:
+        parser.error('--wavelength-comparison requires --window-means')
     if args.window_means is not None and args.window_means <= 0:
         parser.error('--window-means width must be positive')
     if not args.st_range[0] < args.st_range[1]:
@@ -70,7 +74,7 @@ def main():
     import matplotlib.pyplot as plt
 
     with plt.rc_context(STYLE):
-        summaries = []
+        summaries, comparison = [], {}
         both = args.wavelength and args.normalize
         if args.angle_summary:
             fig, (ax, summary) = plt.subplots(1,2,figsize=(240/25.4,105/25.4),
@@ -125,6 +129,9 @@ def main():
                     ax.plot(centers,wavelength,label=label,color=color,ls=linestyle,lw=1.5,marker='o',ms=2.5)
                 diagnostics = dict(window_edges_St=edges,window_centers_St=centers,
                                    window_means=means,window_counts=counts)
+                if args.wavelength_comparison and polar in ('0258','azdes'):
+                    lam_half = wavelength*(chord/halfspan()) if args.normalize else wavelength/halfspan()
+                    comparison[polar]=(centers,means,wavelength,lam_half)
             elif args.smooth_trends:
                 valid_mean = np.isfinite(plotted)
                 sigma = .008 / np.median(np.diff(st))
@@ -238,6 +245,14 @@ def main():
             paper = base/'paper/figures/displacement_directional'
             paper.mkdir(parents=True,exist_ok=True)
             export(fig,paper/f'psp_azdes_mean_band_speed{name_tag}{tag}')
+        if args.wavelength_comparison:
+            centers,uc_up,lam_up,lam_up_half = comparison['0258']
+            centers_az,uc_az,lam_az,lam_az_half = comparison['azdes']
+            np.testing.assert_array_equal(centers,centers_az)
+            np.savetxt(exploratory/f'psp_azdes_mean_band_speed{name_tag}{tag}_wavelength_comparison.csv',
+                       np.column_stack([centers,uc_up,lam_up,lam_up_half,uc_az,lam_az,lam_az_half,lam_az_half-lam_up_half]),
+                       delimiter=',',comments='',fmt='%.6g',
+                       header='St,u_c_over_Uinf_uPSP_a4,lambda_over_c_uPSP_a4,lambda_over_halfspan_uPSP_a4,u_c_over_Uinf_AZDES,lambda_over_c_AZDES,lambda_over_halfspan_AZDES,delta_lambda_over_halfspan_AZDES_minus_uPSP_a4')
         plt.close(fig)
 
 
